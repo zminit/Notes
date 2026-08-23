@@ -1,5 +1,6 @@
 site/
 docs/
+mkdocs.generated.yml
 .venv/
 __pycache__/
 *.pyc

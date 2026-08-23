@@ -21,11 +21,11 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Prepare docs directory
+      - name: Install MkDocs Material
+        run: python -m pip install "mkdocs-material==9.*"
+
+      - name: Prepare docs directory and navigation
         run: python prepare_docs.py
 
-      - name: Install MkDocs Material
-        run: pip install mkdocs-material
-
       - name: Deploy to GitHub Pages
-        run: mkdocs gh-deploy --force
+        run: mkdocs gh-deploy --force --config-file mkdocs.generated.yml

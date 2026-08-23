@@ -13,11 +13,13 @@ import re
 import shutil
 import urllib.parse
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 
 ROOT_DIR = Path(__file__).resolve().parent
 DOCS_DIR = ROOT_DIR / "docs"
+MKDOCS_CONFIG = ROOT_DIR / "mkdocs.yml"
+GENERATED_MKDOCS_CONFIG = ROOT_DIR / "mkdocs.generated.yml"
 
 # 需要复制到 docs/ 的笔记目录
 NOTE_DIRS = [
@@ -34,6 +36,18 @@ NOTE_DIRS = [
 
 # 需要复制到 docs/ 的单独文件
 FILES_TO_COPY = ["index.md", "notestyle.css", "mathjax-config.js"]
+
+# 这些目录不是笔记源目录，不参与自动复制和导航生成。
+IGNORED_SOURCE_DIRS = {
+    ".git",
+    ".github",
+    "docs",
+    "site",
+    "images",
+    "trash bin",
+    "__pycache__",
+    ".venv",
+}
 
 
 IMG_TAG_PATTERN = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
@@ -270,18 +284,143 @@ def fix_indented_display_math(docs_dir: Path):
     print(f"块公式处理完成，共修改 {total_fixed} 个。\n")
 
 
+def discover_note_dirs() -> List[Path]:
+    """按现有顺序返回笔记目录，并自动追加新的顶层笔记目录。"""
+    directories: List[Path] = []
+    seen = set()
+
+    # 保留现有分类顺序，避免每次新增文件后整个导航顺序改变。
+    for directory in NOTE_DIRS:
+        source = ROOT_DIR / directory
+        if source.is_dir():
+            directories.append(source)
+            seen.add(source.name)
+
+    # 如果以后新增一个包含 Markdown 的顶层目录，也自动纳入构建。
+    for source in sorted(ROOT_DIR.iterdir(), key=lambda path: path.name.casefold()):
+        if (
+            not source.is_dir()
+            or source.name in seen
+            or source.name in IGNORED_SOURCE_DIRS
+            or not any(source.rglob("*.md"))
+        ):
+            continue
+        directories.append(source)
+        seen.add(source.name)
+
+    return directories
+
+
+def iter_nav_paths(node: Any):
+    """递归遍历 MkDocs nav，返回其中已登记的 Markdown 路径。"""
+    if isinstance(node, list):
+        for item in node:
+            yield from iter_nav_paths(item)
+    elif isinstance(node, dict):
+        for value in node.values():
+            if isinstance(value, str) and value.lower().endswith(".md"):
+                yield value.replace("\\", "/")
+            else:
+                yield from iter_nav_paths(value)
+
+
+def collect_nav_sections(node: Any, sections: dict):
+    """建立顶层目录到 nav 列表的映射，兼容已有的自定义分类名称。"""
+    if not isinstance(node, list):
+        return
+
+    for item in node:
+        if not isinstance(item, dict):
+            continue
+        for value in item.values():
+            if not isinstance(value, list):
+                continue
+            for path in iter_nav_paths(value):
+                parts = Path(path).parts
+                if len(parts) > 1:
+                    sections.setdefault(parts[0], value)
+            collect_nav_sections(value, sections)
+
+
+def generate_mkdocs_config(docs_dir: Path):
+    """根据 docs/ 中的 Markdown 自动补充 nav，生成临时 MkDocs 配置。
+
+    原始 mkdocs.yml 不会被改写；生成文件被 .gitignore 忽略，并由 CI
+    和本地预览命令显式使用。已有导航项保持原顺序，新文件追加到所属分类。
+    """
+    try:
+        import yaml
+    except ImportError as exc:
+        raise RuntimeError(
+            "生成自动导航需要 PyYAML，请先安装 mkdocs-material 或 pyyaml。"
+        ) from exc
+
+    config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise RuntimeError(f"无法读取 MkDocs 配置：{MKDOCS_CONFIG}")
+
+    nav = config.get("nav")
+    if not isinstance(nav, list):
+        raise RuntimeError("mkdocs.yml 中需要存在列表形式的 nav 配置。")
+
+    known_paths = set(iter_nav_paths(nav))
+    sections = {}
+    collect_nav_sections(nav, sections)
+    added: List[str] = []
+
+    for markdown_file in sorted(docs_dir.rglob("*.md"), key=lambda path: path.as_posix().casefold()):
+        relative = markdown_file.relative_to(docs_dir)
+        relative_url = relative.as_posix()
+
+        # 首页由用户手动维护，不自动改写其内容或导航项。
+        if relative_url == "index.md" or relative_url in known_paths:
+            continue
+
+        if len(relative.parts) == 1:
+            target = nav
+        else:
+            section_name = relative.parts[0]
+            target = sections.get(section_name)
+            if target is None:
+                target = []
+                nav.append({section_name: target})
+                sections[section_name] = target
+
+        target.append({relative.stem: relative_url})
+        known_paths.add(relative_url)
+        added.append(relative_url)
+
+    config["nav"] = nav
+    GENERATED_MKDOCS_CONFIG.write_text(
+        "# 此文件由 prepare_docs.py 自动生成，请勿手动编辑。\n"
+        + yaml.safe_dump(
+            config,
+            allow_unicode=True,
+            sort_keys=False,
+            default_flow_style=False,
+        ),
+        encoding="utf-8",
+    )
+
+    print(
+        f"自动导航已生成：{GENERATED_MKDOCS_CONFIG.name}"
+        f"（新增 {len(added)} 个页面）"
+    )
+    for relative_url in added:
+        print(f"  [NAV] {relative_url}")
+
+
 def main():
     # 清理并重建 docs 目录
     if DOCS_DIR.exists():
         shutil.rmtree(DOCS_DIR)
     DOCS_DIR.mkdir()
 
-    # 复制笔记目录
-    for directory in NOTE_DIRS:
-        src = ROOT_DIR / directory
-        if src.exists():
-            shutil.copytree(src, DOCS_DIR / directory)
-            print(f"[COPY] {directory}/")
+    # 复制笔记目录；已有分类保持顺序，新的顶层笔记目录自动发现。
+    for source in discover_note_dirs():
+        relative = source.relative_to(ROOT_DIR)
+        shutil.copytree(source, DOCS_DIR / relative)
+        print(f"[COPY] {relative}/")
 
     # 复制单独文件
     for filename in FILES_TO_COPY:
@@ -299,6 +438,7 @@ def main():
     # 修正构建副本中的图片路径和列表内块公式
     fix_image_refs(DOCS_DIR)
     fix_indented_display_math(DOCS_DIR)
+    generate_mkdocs_config(DOCS_DIR)
 
     print("docs/ 目录准备完成！")
 

@@ -10,7 +10,7 @@
 
 $$f(x) = \sum_i c_i \cdot B_i(x)$$
 >使用球谐函数作为基函数对函数 $f$ 进行变换
-$$c_i = \int_{\Omega} f(w) \cdot B_i(w) \, dw$$
+$$c_i = \int_{\Omega} f(\omega) \cdot B_i(\omega) \, \mathrm{d}\omega$$
 >球谐函数系数计算
 $$\hat{f}_L(\theta, \phi) = \sum_{l=0}^L \sum_{m=-l}^l c_{lm} \cdot B_{lm}(\theta, \phi)$$
 
@@ -32,18 +32,18 @@ $$\hat{f}_L(\theta, \phi) = \sum_{l=0}^L \sum_{m=-l}^l c_{lm} \cdot B_{lm}(\thet
 
 >使用不同阶球谐函数的表示情况
 
-$$L_o(p, w_o) = \int_{\Omega^+} \underbrace{L_i(p, w_i)}_{Lighting} \underbrace{f_r(p ,w_i, w_o) \cos \theta_i V(p, w_i)}_{Light Transport} \, d w_i$$
+$$L_o(p, \omega_o) = \int_{\Omega^+} \underbrace{L_i(p, \omega_i)}_{Lighting} \underbrace{f_r(p ,\omega_i, \omega_o) \cos \theta_i V(p, \omega_i)}_{Light Transport} \, \mathrm{d} \omega_i$$
 
-$$L_o(p, w_o) = \sum_p \sum_q c_p c_q \int_{\Omega^+} B_p(w_i) B_q(w_i) \, d w_i$$
+$$L_o(p, \omega_o) = \sum_p \sum_q c_p c_q \int_{\Omega^+} B_p(\omega_i) B_q(\omega_i) \, \mathrm{d} \omega_i$$
 
-$$\sum_{i=1}^n [c_1^2,c_2^2,\dots ,c_n^2] \cdot \begin{bmatrix} B_1(w_i)^2 & 0 & \dots & 0 \\ 0 & B_2(w_i)^2 & \dots & 0  \\ \vdots & \vdots &\ddots & 0\\
-0 & 0 & \ldots & B_n(w_i)^2 & \end{bmatrix}$$
+$$\sum_{i=1}^n [c_1^2,c_2^2,\dots ,c_n^2] \cdot \begin{bmatrix} B_1(\omega_i)^2 & 0 & \dots & 0 \\ 0 & B_2(\omega_i)^2 & \dots & 0  \\ \vdots & \vdots &\ddots & 0\\
+0 & 0 & \ldots & B_n(\omega_i)^2 & \end{bmatrix}$$
 
->这里 $p \neq q$ 时，$B_p(w_i)B_q(w_i) = 0$
+>这里 $p \neq q$ 时，$B_p(\omega_i)B_q(\omega_i) = 0$
 
-diffuse的物体不同 $w_o$ 都相同，只需要计算一次 $L_o(p, w_o)$ 即可。结果是一个 $n$ 维向量 $[c_1^2,c_2^2,\dots ,c_n^2]$。
+diffuse的物体不同 $\omega_o$ 都相同，只需要计算一次 $L_o(p, \omega_o)$ 即可。结果是一个 $n$ 维向量 $[c_1^2,c_2^2,\dots ,c_n^2]$。
 
-glossy的物体不同 $w_o$ 都不同，需要计算 $L_o(p, w_o)$ 多次。因此结果是一个 $m\times n$ 的矩阵，$n$ 是球谐函数的阶，$m$ 是 $w_o$ 的方向数。
+glossy的物体不同 $\omega_o$ 都不同，需要计算 $L_o(p, \omega_o)$ 多次。因此结果是一个 $m\times n$ 的矩阵，$n$ 是球谐函数的阶，$m$ 是 $\omega_o$ 的方向数。
 
 $$\begin{bmatrix} c_{1,1}^2 & \dots & c_{1,n}^2 \\ \vdots & \ddots & \vdots \\ c_{m,n}^2 & \dots & c_{m,n}^2 \end{bmatrix}$$
 
@@ -59,7 +59,111 @@ $$\begin{bmatrix} c_{1,1}^2 & \dots & c_{1,n}^2 \\ \vdots & \ddots & \vdots \\ c
 
 >SH压缩和小波变换压缩渲染效果对比
 
-# RSM
+# 实时GI
+
+## RSM
+
+>Reflective Shadow Maps
+
+<center><img alt=图 7 src=../images/lecture51787211529605.png width=400></center>
+
+- 光源Shadowmap中的一个像素对应场景中的一片区域就可以作为一个次光源，进行一次弹射计算
+
+$$d\omega = \frac{dA \cos \theta^\prime}{\| x - x^\prime \|^2}$$
+
+$$\begin{align}
+    L_o(p, \omega_o) &= \int_{\Omega_{\text{patch}}} L_i(p, \omega_i) V(p, \omega_i) f_r(p ,\omega_i, \omega_o) \cos \theta_i  \, \mathrm{d} \omega_i \\
+    & = \int_{A_{\text{patch}}}L_i(x^\prime \to x) V(x, \omega_i) f_r(x, x^\prime \to x, \omega_o) \frac{\cos \theta^\prime \cos \theta}{\| x - x^\prime \|^2} \, \mathrm{d} A
+\end{align}$$
+
+- **假设次发光源是diffuse的**
+
+    $$L_i = f_r\cdot \frac{\Phi}{\mathrm{d} A} = \frac{\rho}{\pi} \cdot \frac{\Phi}{\mathrm{d} A}$$
+  - $\Phi$ 为shadowmap一个像素接收的辐射功率
+  - 这里的 $V(p, \omega_i)$ 不好算，一般就不算了
+
+- 对每个片元，每个光源，渲染时在shadowmap中就近采样
+
+<center><img alt=图 8 src=../images/lecture51787213299680.png></center>
+
+>现在shadowmap需要存 depth, worldpos( $x^\prime$), normal( $n^\prime$), flux( $\Phi$ ) .
+
+**优点**
+
+- 易于实现
+
+**缺点**
+
+- 性能消耗线性增加（有多少个直接光源，就需要计算多少次shadowmap）
+- 不真实
+- 很多假设（次光源diffuse），将depth纹理中的相邻性作为世界空间相邻性，...
+- 采样率和质量取舍
+
+## LPV
+
+>Light Propagation Volumes
+
+<center><img alt=图 9 src=../images/lecture51787216642321.png></center>
+
+- 将场景体素化，使用球谐函数表示每个体素中所有的次光源光线和
+- 迭代：每个体素向周围6个体素传播光线
+- 迭代2-4轮后收敛，渲染GI时只需要读取当前体素的球谐函数即可
+
+**缺点**
+
+<center><img alt=图 10 src=../images/lecture51787216895782.png></center>
+
+>空间网格划分大于几何时，格子中非中心区域的光线会被归为中心光源，导致漏光
+
+## VXGI
+
+1. 场景体素化（显卡硬件完成）
+2. 每个体素计算光源入射光线分布和法线分布
+
+<center><img alt=图 11 src=../images/lecture51787399361970.png></center>
+
+3. 着色时进行cone tracing
+
+<center><img alt=图 12 src=../images/lecture51787462248830.png></center>
+
+>沿着出射方向进行步进采样（等距采样，每个采样点根据距离和角度对体素mipmap进行查询），最后对采样结果积分
+
+**VXGI在很久之前由硬件实现，实时光追之后，就不广泛应用了**
+
+## SSAO
+
+<center><img alt=图 14 src=../images/lecture51787471015856.png></center>
+
+>AO（环境光遮蔽）是物体表面相互遮挡造成的阴影效果，计算ao可以看作计算物体白模在白光下的阴影，此时可以假设环境光是常数，模型是diffuse的。
+
+- **假设间接光和BRDF是常数**
+
+$$\begin{align*}
+  L_o(p, \omega_o) &= \int_{\Omega^+} L_i(p, \omega_i) f_r(p ,\omega_i, \omega_o) \cos \theta_i V(p, \omega_i) \, \mathrm{d} \omega_i \\
+  & \approx \frac{\int_{\Omega^+}V(p, \omega_i) \cos \theta_i \, \mathrm{d} \omega_i}{\int_{\Omega^+}
+  \cos \theta_i \, \mathrm{d} \omega_i} \cdot \int_{\Omega^+} L_i(p, \omega_i) f_r(p ,\omega_i, \omega_o) \cos \theta_i \, \mathrm{d} \omega_i \\
+  & = \frac{\int_{\Omega^+}V(p, \omega_i) \cos \theta_i \, \mathrm{d} \omega_i}{\pi} \cdot L_i(p)\cdot \frac{\rho}{\pi} \cdot \pi
+\end{align*}$$
+
+<center><img alt=图 13 src=../images/lecture51787466146057.png width=400></center>
+
+>这里 $V(p,\omega_i)$ 后带的 $\cos \theta_i$ 是为了将立体角 $\mathrm{d}\omega_i$ 投影到平面圆上
+
+- 只要计算出 $V(p, \omega_i)$ 就可以计算出 AO了
+
+<center><img alt=图 15 src=../images/lecture51787472096118.png width=400></center>
+
+<center><img alt=图 16 src=../images/lecture51787472131636.png></center>
+
+>在屏幕空间，也就是depth图像上，对每个像素中心半径为r的球形空间中采样，并和周围像素的深度值作比较，求未被遮挡的比值作为AO值。能够得到法线后，就只需要求法线方向半球的采样点就行。
+
+- 先粗采样，再滤波
+
+<center><img alt=图 17 src=../images/lecture51787472430891.png></center>
+
+- 缺点：物体距离较远时不应该出现阴影
+
+<center><img alt=图 18 src=../images/lecture51787472491697.png></center>
 
 # f 附录
 
@@ -81,4 +185,4 @@ $$\Psi_{a,b}(x) = a \exp(-\frac{(x-b)^2}{2}) \cdot \cos(\omega (x-b))$$
 
 >对一段信号进行Morlet小波变换结果，同时可以看到时域和频域的情况
 
-- 小波变换虽然能同时保留时域和频域信息，但精度比不上时域信号和频域信号。频域效果完全比不上傅里叶变换。
+- 小波变换虽然能同时保留时域和频域信息，但时域和频域精度都有一定损失。频域效果完全比不上傅里叶变换。
