@@ -1,6 +1,6 @@
-# PRT(Precomputed Radiance Transfer)
+# 1. PRT(Precomputed Radiance Transfer)
 
-## 球谐函数
+## 1.1 球谐函数
 
 <center><img alt=图 0 src=../images/lecture51783946463259.png width=500></center>
 
@@ -20,7 +20,7 @@ $$\hat{f}_L(\theta, \phi) = \sum_{l=0}^L \sum_{m=-l}^l c_{lm} \cdot B_{lm}(\thet
 
 >由图可以看出球谐函数可以保留大尺度的低频信息
 
-## 光线贴图预计算
+## 1.2 光线贴图预计算
 
 **计算Diffuse时使用前3阶球谐函数表示BRDF和光线贴图，然后根据方向进行采样后相乘。**
 
@@ -49,7 +49,7 @@ $$\begin{bmatrix} c_{1,1}^2 & \dots & c_{1,n}^2 \\ \vdots & \ddots & \vdots \\ c
 
 >Lighting部分不仅可以预计算单次弹射，还可以计算多次弹射。
 
-## 贴图小波变换
+## 1.3 贴图小波变换
 
 <center><img alt=图 5 src=../images/lecture51785862326279.png ></center>
 
@@ -59,9 +59,9 @@ $$\begin{bmatrix} c_{1,1}^2 & \dots & c_{1,n}^2 \\ \vdots & \ddots & \vdots \\ c
 
 >SH压缩和小波变换压缩渲染效果对比
 
-# 实时GI
+# 2. 实时GI
 
-## RSM
+## 2.1 RSM
 
 >Reflective Shadow Maps
 
@@ -99,7 +99,7 @@ $$\begin{align}
 - 很多假设（次光源diffuse），将depth纹理中的相邻性作为世界空间相邻性，...
 - 采样率和质量取舍
 
-## LPV
+## 2.2 LPV
 
 >Light Propagation Volumes
 
@@ -115,7 +115,7 @@ $$\begin{align}
 
 >空间网格划分大于几何时，格子中非中心区域的光线会被归为中心光源，导致漏光
 
-## VXGI
+## 2.3 VXGI
 
 1. 场景体素化（显卡硬件完成）
 2. 每个体素计算光源入射光线分布和法线分布
@@ -130,7 +130,7 @@ $$\begin{align}
 
 **VXGI在很久之前由硬件实现，实时光追之后，就不广泛应用了**
 
-## SSAO
+## 2.4 SSAO
 
 <center><img alt=图 14 src=../images/lecture51787471015856.png></center>
 
@@ -164,6 +164,55 @@ $$\begin{align*}
 - 缺点：物体距离较远时不应该出现阴影
 
 <center><img alt=图 18 src=../images/lecture51787472491697.png></center>
+
+## 2.5 SSDO
+
+<center><img alt=图 19 src=../images/lecture51789037942196.png></center>
+
+>屏幕空间中直接光照射到的部分也能成为次级光源
+
+<center><img alt=图 20 src=../images/lecture51789040566690.png></center>
+
+- 在点P上半球随机采样，未被遮挡的点用于计算AO，被遮挡的点计算DO
+- 计算A, B, D点对P点的影响，需要考虑法线夹角
+- 可能会出现图三中所示的情况，错误地将A点的颜色计算上了
+
+<center><img alt=图 21 src=../images/lecture51789040700215.png></center>
+
+- 另一个问题是：视角变化后渲染结果也会变化，被遮挡或者屏幕空间外的点的影响无法计算
+
+## 2.6 SSR
+
+>屏幕空间光线追踪
+
+<center><img alt=图 22 src=../images/lecture51789040937779.png></center>
+
+- 渲染场景
+- 根据normal和depth，计算地板片元会反射的屏幕空间片元
+- 反射光线与渲染结果叠加，实现地板反射
+
+**屏幕空间光线求交**
+
+<center><img alt=图 25 src=../images/lecture51789041874834.png width=600></center>
+
+>在屏幕空间进行光线步进，先准备深度图的min pooling（这里每次保存相邻深度的最小值，而非平均值）
+
+```python
+mid = 0
+while(level > -1)
+  step through current cell
+  if (above Z plane) ++level
+  if (below Z plane) --level
+```
+>主要逻辑伪代码
+
+
+<center><img alt=图 26 src=../images/lecture51789109238583.png></center>
+
+- 从P点开始，检查光线是否与当前像素相交，若相交，则level--，如果level < 0, 就返回; 步进一个像素
+- 检查光线是否与当前像素相交，相交则 level--; 否则level++
+
+
 
 # f 附录
 
